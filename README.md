@@ -118,6 +118,16 @@ const CONFIG = {
 };
 ```
 
+## Contributing
+
+Issues and pull requests are welcome. To get started:
+
+1. Fork the repo and create a branch from `main`.
+2. Follow the setup steps above and make sure the tests pass.
+3. Open a pull request that explains what you changed and why.
+
+Not sure where to start? Open an issue describing what you would like to work on and I will help you scope it.
+
 ## License
 
 MIT
