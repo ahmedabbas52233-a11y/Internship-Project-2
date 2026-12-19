@@ -4,12 +4,12 @@ A production-ready REST API built with Node.js, Express, and MongoDB Atlas with 
 
 ## Features
 
-- **User Authentication** — JWT-based auth with register/login/me endpoints
-- **CRUD Operations** — Users, Posts, Contacts
-- **Security** — Helmet, CORS, Rate Limiting
-- **In-Memory Fallback** — Works without MongoDB for demos
-- **Health Check** — `/api/health` endpoint for monitoring
-- **Dashboard Stats** — `/api/stats` for frontend integration
+- **User Authentication**: JWT-based auth with register/login/me endpoints
+- **CRUD Operations**: Users, Posts, Contacts
+- **Security**: Helmet, CORS, Rate Limiting
+- **In-Memory Fallback**: Works without MongoDB for demos
+- **Health Check**: `/api/health` endpoint for monitoring
+- **Dashboard Stats**: `/api/stats` for frontend integration
 
 ## Tech Stack
 
