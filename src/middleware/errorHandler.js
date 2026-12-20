@@ -1,42 +1,36 @@
 // src/middleware/errorHandler.js
+// Last-resort handler: answers in the same { success, error: { code, message } } shape as the routes.
 const errorHandler = (err, req, res, next) => {
-    let statusCode = res.statusCode === 200 ? 500 : res.statusCode;
-    let message = err.message;
-
-    // Mongoose bad ObjectId
-    if (err.name === 'CastError') {
-        statusCode = 404;
-        message = 'Resource not found';
-    }
-
-    // Mongoose duplicate key
-    if (err.code === 11000) {
-        statusCode = 409;
-        message = 'Duplicate field value entered';
-    }
+    if (process.env.NODE_ENV !== 'test') console.error(err.stack);
 
     // Mongoose validation error
     if (err.name === 'ValidationError') {
-        statusCode = 400;
-        message = Object.values(err.errors).map(val => val.message).join(', ');
+        const errors = Object.values(err.errors).map(e => ({ field: e.path, message: e.message }));
+        return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Validation failed', errors } });
     }
 
-    // JWT errors
-    if (err.name === 'JsonWebTokenError') {
-        statusCode = 401;
-        message = 'Invalid token';
+    // Duplicate key (MongoDB, or the in-memory store)
+    if (err.code === 11000) {
+        const field = Object.keys(err.keyValue || { value: '' })[0];
+        return res.status(409).json({ success: false, error: { code: 'CONFLICT', message: `${field} already exists` } });
     }
 
-    if (err.name === 'TokenExpiredError') {
-        statusCode = 401;
-        message = 'Token expired';
+    // Invalid ObjectId
+    if (err.name === 'CastError') {
+        return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: `Invalid ${err.path}: ${err.value}` } });
     }
 
-    res.status(statusCode).json({
+    // Malformed JSON body
+    if (err.type === 'entity.parse.failed') {
+        return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Request body is not valid JSON' } });
+    }
+
+    const status = err.status || 500;
+    res.status(status).json({
         success: false,
         error: {
-            code: err.code || 'SERVER_ERROR',
-            message: message,
+            code: status === 500 ? 'INTERNAL_ERROR' : err.code || 'ERROR',
+            message: status === 500 ? 'Something went wrong on our end' : err.message,
             ...(process.env.NODE_ENV === 'development' && { stack: err.stack })
         }
     });
