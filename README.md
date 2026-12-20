@@ -1,13 +1,14 @@
 # DecodeLabs Internship Project 2 - REST API
 
-A production-ready REST API built with Node.js, Express, and MongoDB Atlas with **in-memory fallback** for demo/portfolio purposes.
+A REST API built with Node.js, Express and MongoDB, with an **in-memory fallback** so the demo still runs when no database is connected.
 
 ## Features
 
 - **User Authentication**: JWT-based auth with register/login/me endpoints
-- **CRUD Operations**: Users, Posts, Contacts
+- **CRUD Operations**: Users and posts (create, read, update, delete, paginated lists), plus a contact form
 - **Security**: Helmet, CORS, Rate Limiting
-- **In-Memory Fallback**: Works without MongoDB for demos
+- **In-Memory Fallback**: Works without MongoDB for demos, through the same routes
+- **Tests**: Jest and Supertest against a real MongoDB (mongodb-memory-server) and against the in-memory store, run in CI
 - **Health Check**: `/api/health` endpoint for monitoring
 - **Dashboard Stats**: `/api/stats` for frontend integration
 
@@ -59,30 +60,36 @@ Server starts at `http://localhost:3000`
 ### Users
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| GET | `/api/users` | Get all users |
-| POST | `/api/users` | Create new user |
+| GET | `/api/users?page=1&limit=10` | List users (paginated) |
+| GET | `/api/users/:id` | Get a user and their posts |
+| POST | `/api/users` | Create a user |
+| PUT | `/api/users/:id` | Update a user |
+| DELETE | `/api/users/:id` | Delete a user and their posts |
 
 ### Posts
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| GET | `/api/posts` | Get all posts |
-| POST | `/api/posts` | Create new post |
+| GET | `/api/posts?page=1&limit=10` | List posts with their authors (paginated) |
+| GET | `/api/posts/:id` | Get a post |
+| POST | `/api/posts` | Create a post (`title`, `content`, `authorId`) |
+| PUT | `/api/posts/:id` | Update a post |
+| DELETE | `/api/posts/:id` | Delete a post |
 
 ### Contact
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| GET | `/api/contact` | Get all messages |
-| POST | `/api/contact` | Submit contact message |
+| POST | `/api/contact` | Submit a contact message |
+| GET | `/api/contact` | List messages (requires Bearer token) |
 
 ## In-Memory Mode
 
-If MongoDB Atlas is unavailable, the server automatically switches to **in-memory storage** with pre-seeded demo data:
+If MongoDB is not configured or cannot be reached within 5 seconds, the server serves an **in-memory demo store** through the same routes:
 
-- 2 sample users (including admin)
-- 2 sample posts
-- Empty contacts (fills as you submit)
+- 2 demo users: `demo@example.com` and `ahmed@example.com`, both with the password `demo1234`
+- 2 demo posts
+- Contact messages are kept until the server restarts
 
-Health endpoint shows which mode is active:
+Nothing is saved between restarts. The health endpoint shows which store is active:
 ```json
 {
   "success": true,
@@ -106,7 +113,7 @@ Health endpoint shows which mode is active:
 |---------|-------------|
 | `npm start` | Start production server |
 | `npm run dev` | Start with nodemon (auto-reload) |
-| `npm test` | Run Jest tests with coverage |
+| `npm test` | Run Jest tests with coverage (downloads a MongoDB test binary on first run) |
 
 ## Frontend Integration
 

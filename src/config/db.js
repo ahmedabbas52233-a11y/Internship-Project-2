@@ -10,7 +10,8 @@ const connectDB = async () => {
     }
 
     try {
-        const conn = await mongoose.connect(MONGO_URI);
+        // Give up after 5 s so the server falls back to the demo store quickly.
+        const conn = await mongoose.connect(MONGO_URI, { serverSelectionTimeoutMS: 5000 });
         console.log(`✅ MongoDB connected: ${conn.connection.host}`);
         return conn;
     } catch (error) {

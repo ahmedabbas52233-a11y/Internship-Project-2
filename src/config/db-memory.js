@@ -1,126 +1,106 @@
 // src/config/db-memory.js
-// In-memory database fallback when MongoDB is unavailable
+// In-memory demo store, used only when MongoDB is not connected.
+// Records have the same shape as the Mongoose models (_id, timestamps, and
+// posts that point at their author through authorId), so routes treat both alike.
+const { randomUUID } = require('crypto');
+const bcrypt = require('bcryptjs');
 
-const { v4: uuidv4 } = require('uuid');
+const DEMO_PASSWORD = 'demo1234';
+const now = () => new Date().toISOString();
+
+function duplicate(field, value) {
+    const err = new Error(`${field} already exists`);
+    err.code = 11000;
+    err.keyValue = { [field]: value };
+    return err;
+}
 
 class InMemoryDB {
     constructor() {
+        this.reset();
+    }
+
+    reset() {
         this.users = [];
         this.posts = [];
         this.contacts = [];
-        this.sessions = new Map(); // token -> userId
+        this.seeded = false;
     }
 
-    // Users
-    createUser(data) {
-        const user = {
-            _id: uuidv4(),
-            name: data.name,
-            email: data.email,
-            password: data.password, // pre-hashed
-            role: data.role || 'user',
-            createdAt: new Date().toISOString(),
-            updatedAt: new Date().toISOString()
-        };
+    // Demo data is added the first time demo mode is used, so a MongoDB
+    // deployment (or its tests) never sees it.
+    ensureSeeded() {
+        if (this.seeded) return;
+        this.seeded = true;
+        const password = bcrypt.hashSync(DEMO_PASSWORD, 10);
+        const ahmed = this.insertUser({ name: 'Ahmed Abbas', email: 'ahmed@example.com', password });
+        const demo = this.insertUser({ name: 'Demo User', email: 'demo@example.com', password });
+        this.insertPost({
+            title: 'Welcome to DecodeLabs',
+            content: 'This post comes from the in-memory demo store.',
+            authorId: ahmed._id
+        });
+        this.insertPost({
+            title: 'API Architecture',
+            content: 'A REST API built with Node.js, Express and MongoDB, with an in-memory fallback.',
+            authorId: demo._id
+        });
+        if (process.env.NODE_ENV !== 'test') {
+            console.log(`✅ In-memory demo store ready: log in as demo@example.com / ${DEMO_PASSWORD}`);
+        }
+    }
+
+    insertUser({ name, email, password }) {
+        if (this.users.some(u => u.email === email)) throw duplicate('email', email);
+        const user = { _id: randomUUID(), name, email, password, createdAt: now(), updatedAt: now() };
         this.users.push(user);
-        return { ...user };
+        return user;
     }
 
-    findUserByEmail(email) {
-        return this.users.find(u => u.email.toLowerCase() === email.toLowerCase());
+    updateUser(id, changes) {
+        const user = this.users.find(u => u._id === id);
+        if (!user) return null;
+        if (changes.email && this.users.some(u => u.email === changes.email && u._id !== id)) {
+            throw duplicate('email', changes.email);
+        }
+        Object.assign(user, changes, { updatedAt: now() });
+        return user;
     }
 
-    findUserById(id) {
-        return this.users.find(u => u._id === id);
+    deleteUser(id) {
+        const user = this.users.find(u => u._id === id);
+        if (!user) return null;
+        this.users = this.users.filter(u => u._id !== id);
+        this.posts = this.posts.filter(p => p.authorId !== id);
+        return user;
     }
 
-    getAllUsers() {
-        return this.users.map(u => ({ ...u, password: undefined }));
-    }
-
-    // Posts
-    createPost(data) {
-        const post = {
-            _id: uuidv4(),
-            title: data.title,
-            content: data.content,
-            author: data.author || 'Anonymous',
-            tags: data.tags || [],
-            createdAt: new Date().toISOString(),
-            updatedAt: new Date().toISOString()
-        };
+    insertPost({ title, content, authorId }) {
+        const post = { _id: randomUUID(), title, content, authorId, createdAt: now(), updatedAt: now() };
         this.posts.push(post);
         return post;
     }
 
-    getAllPosts() {
-        return [...this.posts];
+    updatePost(id, changes) {
+        const post = this.posts.find(p => p._id === id);
+        if (!post) return null;
+        Object.assign(post, changes, { updatedAt: now() });
+        return post;
     }
 
-    // Contacts
-    createContact(data) {
-        const contact = {
-            _id: uuidv4(),
-            name: data.name,
-            email: data.email,
-            message: data.message,
-            subject: data.subject || 'General',
-            createdAt: new Date().toISOString()
-        };
+    deletePost(id) {
+        const post = this.posts.find(p => p._id === id);
+        if (!post) return null;
+        this.posts = this.posts.filter(p => p._id !== id);
+        return post;
+    }
+
+    insertContact({ name, email, message }) {
+        const contact = { _id: randomUUID(), name, email, message, createdAt: now(), updatedAt: now() };
         this.contacts.push(contact);
         return contact;
     }
-
-    getAllContacts() {
-        return [...this.contacts];
-    }
-
-    // Stats
-    getStats() {
-        return {
-            users: this.users.length,
-            posts: this.posts.length,
-            contacts: this.contacts.length
-        };
-    }
-
-    // Seed sample data
-    seed() {
-        if (this.users.length === 0) {
-            this.createUser({
-                name: 'Ahmed Abbas',
-                email: 'ahmed@example.com',
-                password: '$2b$10$hashedpasswordplaceholder',
-                role: 'admin'
-            });
-            this.createUser({
-                name: 'Demo User',
-                email: 'demo@example.com',
-                password: '$2b$10$hashedpasswordplaceholder',
-                role: 'user'
-            });
-        }
-        if (this.posts.length === 0) {
-            this.createPost({
-                title: 'Welcome to DecodeLabs',
-                content: 'This is a demo post showing the in-memory database functionality.',
-                author: 'Ahmed Abbas',
-                tags: ['demo', 'internship']
-            });
-            this.createPost({
-                title: 'API Architecture',
-                content: 'RESTful API built with Node.js, Express, and in-memory storage.',
-                author: 'System',
-                tags: ['api', 'architecture']
-            });
-        }
-    }
 }
 
-const memoryDB = new InMemoryDB();
-memoryDB.seed();
-
-console.log('✅ In-memory database initialized with sample data');
-console.log(`   Users: ${memoryDB.getStats().users}, Posts: ${memoryDB.getStats().posts}, Contacts: ${memoryDB.getStats().contacts}`);
-
-module.exports = memoryDB;
+module.exports = new InMemoryDB();
+module.exports.DEMO_PASSWORD = DEMO_PASSWORD;

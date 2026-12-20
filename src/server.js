@@ -5,6 +5,7 @@ const cors = require('cors');
 const rateLimit = require('express-rate-limit');
 
 const connectDB = require('./config/db');
+const store = require('./store');
 const errorHandler = require('./middleware/errorHandler');
 const userRoutes = require('./routes/users');
 const postRoutes = require('./routes/posts');
@@ -43,19 +44,14 @@ const limiter = rateLimit({
 app.use('/api/', limiter);
 
 // ─── Database Connection ────────────────────────────────────────────────────
-let useMemoryDB = false;
-
+// Routes use MongoDB while it is connected or connecting, and the in-memory
+// demo store otherwise (see src/store). Tests connect their own database.
 if (process.env.NODE_ENV !== 'test') {
     connectDB()
-        .then(() => {
-            console.log('✅ Using MongoDB Atlas');
-        })
+        .then(() => console.log('✅ Using MongoDB'))
         .catch((err) => {
-            console.log('⚠️ MongoDB unavailable, switching to in-memory database');
+            console.log('⚠️ MongoDB unavailable, serving the in-memory demo store');
             console.log('   Reason:', err.message);
-            const memoryDB = require('./config/db-memory');
-            global.memoryDB = memoryDB;
-            useMemoryDB = true;
         });
 }
 
@@ -64,16 +60,17 @@ app.get('/api/health', (req, res) => {
     res.status(200).json({
         success: true,
         status: 'UP',
-        database: useMemoryDB ? 'in-memory' : 'mongodb',
+        database: store.mode(),
         timestamp: new Date().toISOString()
     });
 });
 
-app.get('/api/stats', (req, res) => {
-    if (useMemoryDB && global.memoryDB) {
-        return res.json({ success: true, data: global.memoryDB.getStats() });
+app.get('/api/stats', async (req, res, next) => {
+    try {
+        res.json({ success: true, data: await store.stats() });
+    } catch (err) {
+        next(err);
     }
-    res.json({ success: true, data: { users: 0, posts: 0, contacts: 0 } });
 });
 
 app.use('/api/auth', authRoutes);
@@ -101,7 +98,6 @@ if (process.env.NODE_ENV !== 'test') {
     app.listen(PORT, () => {
         console.log(`🧠 Nervous System online at http://localhost:${PORT}`);
         console.log(`   Health: http://localhost:${PORT}/api/health`);
-        console.log(`   Mode: ${useMemoryDB ? 'IN-MEMORY (demo)' : 'MongoDB Atlas'}`);
     });
 }
 
