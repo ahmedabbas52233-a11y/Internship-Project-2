@@ -1,0 +1,27 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - run: npm ci --no-audit --no-fund
+
+      # tests/server.test.js downloads a MongoDB binary through mongodb-memory-server;
+      # tests/api.test.js runs the same routes against the in-memory demo store.
+      - run: npm test
+        env:
+          NODE_ENV: test
+          JWT_SECRET: ci-test-secret
