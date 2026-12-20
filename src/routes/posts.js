@@ -1,50 +1,111 @@
 // src/routes/posts.js
 const express = require('express');
+const store = require('../store');
+const { errorResponse, invalidId, handleDataError, pagination } = require('../utils/http');
+
 const router = express.Router();
 
-const getDB = () => {
-    if (global.memoryDB) return global.memoryDB;
-    try { return require('../config/db-memory'); } catch { return null; }
-};
-
-// @route   GET /api/posts
-// @desc    Get all posts
-// @access  Public
+// GET /api/posts (paginated, with each post's author)
 router.get('/', async (req, res, next) => {
     try {
-        const db = getDB();
-        const posts = db ? db.getAllPosts() : [];
-        res.json({ success: true, count: posts.length, data: posts });
-    } catch (error) {
-        next(error);
+        const { page, limit, skip } = pagination(req.query);
+        const { items, total } = await store.posts.list({ skip, limit });
+        res.status(200).json({
+            success: true,
+            data: items,
+            pagination: { page, limit, total, totalPages: Math.ceil(total / limit) }
+        });
+    } catch (err) { next(err); }
+});
+
+// GET /api/posts/:id
+router.get('/:id', async (req, res, next) => {
+    try {
+        if (!store.isValidId(req.params.id)) return invalidId(res, 'post');
+        const post = await store.posts.findById(req.params.id);
+        if (!post) return errorResponse(res, 404, 'NOT_FOUND', 'Post not found');
+        res.status(200).json({ success: true, data: post });
+    } catch (err) { next(err); }
+});
+
+// POST /api/posts
+router.post('/', async (req, res, next) => {
+    try {
+        const { title, content, authorId } = req.body;
+        const errors = [];
+
+        if (!title || typeof title !== 'string' || title.trim().length < 3) {
+            errors.push({ field: 'title', message: 'Title is required and must be at least 3 characters' });
+        }
+        if (!content || typeof content !== 'string' || content.trim().length < 1) {
+            errors.push({ field: 'content', message: 'Content is required' });
+        }
+        if (!authorId || !store.isValidId(authorId)) {
+            errors.push({ field: 'authorId', message: 'Valid authorId is required' });
+        }
+        if (errors.length > 0) return errorResponse(res, 400, 'VALIDATION_ERROR', 'Validation failed', errors);
+
+        if (!(await store.users.exists(authorId))) return errorResponse(res, 404, 'NOT_FOUND', 'Author user not found');
+
+        const post = await store.posts.create({ title: title.trim(), content: content.trim(), authorId });
+        res.status(201).json({ success: true, data: post });
+    } catch (err) {
+        if (!handleDataError(err, res)) next(err);
     }
 });
 
-// @route   POST /api/posts
-// @desc    Create a new post
-// @access  Public
-router.post('/', async (req, res, next) => {
+// PUT /api/posts/:id
+router.put('/:id', async (req, res, next) => {
     try {
-        const { title, content, author, tags } = req.body;
+        if (!store.isValidId(req.params.id)) return invalidId(res, 'post');
 
-        if (!title || !content) {
-            return res.status(400).json({
-                success: false,
-                error: { code: 'VALIDATION_ERROR', message: 'Please provide title and content' }
-            });
+        const { title, content, authorId } = req.body;
+        const changes = {};
+        const errors = [];
+
+        if (title !== undefined) {
+            if (typeof title !== 'string' || title.trim().length < 3) {
+                errors.push({ field: 'title', message: 'Title must be at least 3 characters' });
+            } else {
+                changes.title = title.trim();
+            }
+        }
+        if (content !== undefined) {
+            if (typeof content !== 'string' || content.trim().length < 1) {
+                errors.push({ field: 'content', message: 'Content cannot be empty' });
+            } else {
+                changes.content = content.trim();
+            }
+        }
+        if (authorId !== undefined) {
+            if (!store.isValidId(authorId)) {
+                errors.push({ field: 'authorId', message: 'Valid authorId is required' });
+            } else if (!(await store.users.exists(authorId))) {
+                return errorResponse(res, 404, 'NOT_FOUND', 'Author user not found');
+            } else {
+                changes.authorId = authorId;
+            }
         }
 
-        const db = getDB();
-        const post = db ? db.createPost({ title, content, author, tags }) : req.body;
+        if (errors.length > 0) return errorResponse(res, 400, 'VALIDATION_ERROR', 'Validation failed', errors);
+        if (Object.keys(changes).length === 0) return errorResponse(res, 400, 'VALIDATION_ERROR', 'No valid fields to update');
 
-        res.status(201).json({
-            success: true,
-            message: 'Post created successfully',
-            data: post
-        });
-    } catch (error) {
-        next(error);
+        const post = await store.posts.update(req.params.id, changes);
+        if (!post) return errorResponse(res, 404, 'NOT_FOUND', 'Post not found');
+        res.status(200).json({ success: true, data: post });
+    } catch (err) {
+        if (!handleDataError(err, res)) next(err);
     }
+});
+
+// DELETE /api/posts/:id
+router.delete('/:id', async (req, res, next) => {
+    try {
+        if (!store.isValidId(req.params.id)) return invalidId(res, 'post');
+        const post = await store.posts.remove(req.params.id);
+        if (!post) return errorResponse(res, 404, 'NOT_FOUND', 'Post not found');
+        res.status(200).json({ success: true, data: post, message: 'Post deleted successfully' });
+    } catch (err) { next(err); }
 });
 
 module.exports = router;
