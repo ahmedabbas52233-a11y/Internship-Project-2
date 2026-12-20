@@ -1,153 +1,70 @@
 // src/routes/auth.js
 const express = require('express');
-const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
+const store = require('../store');
+const auth = require('../middleware/auth');
+const { secret, expiresIn } = require('../config/jwt');
+const { EMAIL, errorResponse, handleDataError } = require('../utils/http');
+
 const router = express.Router();
 
-const JWT_SECRET = process.env.JWT_SECRET || 'fallback-secret-for-demo-only';
+const signToken = (user) => jwt.sign({ id: String(user._id) }, secret, { expiresIn });
 
-function getDB() {
-    if (global.memoryDB) return global.memoryDB;
-    try { return require('../config/db-memory'); } catch { return null; }
-}
-
-// @route   POST /api/auth/register
-router.post('/register', async function(req, res, next) {
+// POST /api/auth/register
+router.post('/register', async (req, res, next) => {
     try {
         const { name, email, password } = req.body;
+        const errors = [];
 
-        if (!name || !email || !password) {
-            return res.status(400).json({
-                success: false,
-                error: { code: 'VALIDATION_ERROR', message: 'Please provide name, email, and password' }
-            });
+        if (!name || typeof name !== 'string' || name.trim().length < 2) {
+            errors.push({ field: 'name', message: 'Name is required and must be at least 2 characters' });
         }
-
-        const db = getDB();
-
-        if (db && db.findUserByEmail(email)) {
-            return res.status(409).json({
-                success: false,
-                error: { code: 'DUPLICATE_ERROR', message: 'User already exists with this email' }
-            });
+        if (!email || typeof email !== 'string' || !EMAIL.test(email.trim())) {
+            errors.push({ field: 'email', message: 'Valid email is required' });
         }
-
-        const salt = await bcrypt.genSalt(10);
-        const hashedPassword = await bcrypt.hash(password, salt);
-
-        let user = null;
-        if (db) {
-            user = db.createUser({ name, email, password: hashedPassword });
+        if (!password || typeof password !== 'string' || password.length < 6) {
+            errors.push({ field: 'password', message: 'Password is required and must be at least 6 characters' });
         }
+        if (errors.length > 0) return errorResponse(res, 400, 'VALIDATION_ERROR', 'Validation failed', errors);
 
-        const token = jwt.sign(
-            { userId: user ? user._id : 'demo-id' },
-            JWT_SECRET,
-            { expiresIn: '24h' }
-        );
+        const user = await store.users.create({ name: name.trim(), email: email.trim().toLowerCase(), password });
 
         res.status(201).json({
             success: true,
             message: 'User registered successfully',
-            data: {
-                token,
-                user: user ? { id: user._id, name: user.name, email: user.email } : { name, email }
-            }
+            data: { user: { id: user._id, name: user.name, email: user.email }, token: signToken(user) }
         });
-    } catch (error) {
-        next(error);
+    } catch (err) {
+        if (!handleDataError(err, res)) next(err);
     }
 });
 
-// @route   POST /api/auth/login
-router.post('/login', async function(req, res, next) {
+// POST /api/auth/login
+router.post('/login', async (req, res, next) => {
     try {
         const { email, password } = req.body;
-
-        if (!email || !password) {
-            return res.status(400).json({
-                success: false,
-                error: { code: 'VALIDATION_ERROR', message: 'Please provide email and password' }
-            });
+        if (!email || !password || typeof email !== 'string' || typeof password !== 'string') {
+            return errorResponse(res, 400, 'VALIDATION_ERROR', 'Email and password are required');
         }
 
-        const db = getDB();
-        const user = db ? db.findUserByEmail(email) : null;
-
-        if (!user) {
-            return res.status(401).json({
-                success: false,
-                error: { code: 'AUTH_ERROR', message: 'Invalid credentials' }
-            });
+        const user = await store.users.findForLogin(email.trim().toLowerCase());
+        if (!user || !(await store.users.checkPassword(password, user))) {
+            return errorResponse(res, 401, 'UNAUTHORIZED', 'Invalid email or password');
         }
 
-        const isMatch = await bcrypt.compare(password, user.password);
-        if (!isMatch) {
-            return res.status(401).json({
-                success: false,
-                error: { code: 'AUTH_ERROR', message: 'Invalid credentials' }
-            });
-        }
-
-        const token = jwt.sign(
-            { userId: user._id },
-            JWT_SECRET,
-            { expiresIn: '24h' }
-        );
-
-        res.json({
+        res.status(200).json({
             success: true,
             message: 'Login successful',
-            data: {
-                token,
-                user: { id: user._id, name: user.name, email: user.email }
-            }
+            data: { user: { id: user._id, name: user.name, email: user.email }, token: signToken(user) }
         });
-    } catch (error) {
-        next(error);
+    } catch (err) {
+        next(err);
     }
 });
 
-// @route   GET /api/auth/me
-router.get('/me', async function(req, res, next) {
-    try {
-        const authHeader = req.headers.authorization;
-        if (!authHeader) {
-            return res.status(401).json({
-                success: false,
-                error: { code: 'AUTH_ERROR', message: 'No token provided' }
-            });
-        }
-
-        const token = authHeader.replace('Bearer ', '');
-
-        let decoded;
-        try {
-            decoded = jwt.verify(token, JWT_SECRET);
-        } catch (err) {
-            return res.status(401).json({
-                success: false,
-                error: { code: 'AUTH_ERROR', message: 'Invalid token' }
-            });
-        }
-
-        const db = getDB();
-        const user = db ? db.findUserById(decoded.userId) : null;
-
-        if (!user) {
-            return res.status(404).json({
-                success: false,
-                error: { code: 'NOT_FOUND', message: 'User not found' }
-            });
-        }
-
-        res.json({
-            success: true,
-            data: { id: user._id, name: user.name, email: user.email, role: user.role }
-        });
-    } catch (error) {
-        next(error);
-    }
+// GET /api/auth/me (requires a token)
+router.get('/me', auth, (req, res) => {
+    res.status(200).json({ success: true, data: req.user });
 });
 
 module.exports = router;
