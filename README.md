@@ -16,7 +16,7 @@ A REST API built with Node.js, Express and MongoDB, with an **in-memory fallback
 
 | Layer | Technology |
 |-------|-----------|
-| Runtime | Node.js 18+ |
+| Runtime | Node.js 20.19+ |
 | Framework | Express.js |
 | Database | MongoDB Atlas (with in-memory fallback) |
 | Auth | JWT + bcryptjs |
