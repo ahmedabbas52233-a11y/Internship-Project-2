@@ -16,7 +16,7 @@ describe('DecodeLabs Project 3 & 4 API', () => {
     });
     const uri = mongoServer.getUri();
     await mongoose.connect(uri);
-  });
+  }, 120000); // the first run downloads MongoDB, which can take longer than 30 s
 
   afterAll(async () => {
     if (mongoose.connection.readyState !== 0) {
