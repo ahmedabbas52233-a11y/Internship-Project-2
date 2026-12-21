@@ -37,6 +37,11 @@
     "nodemon": "^3.0.2",
     "supertest": "^6.3.3"
   },
+  "config": {
+    "mongodbMemoryServer": {
+      "version": "8.0.9"
+    }
+  },
   "engines": {
     "node": ">=20.19.0"
   },
