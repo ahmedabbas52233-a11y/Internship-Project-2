@@ -15,7 +15,10 @@ describe('DecodeLabs Project 3 & 4 API', () => {
       binary: { downloadDir: './node_modules/.cache/mongodb-memory-server' }
     });
     const uri = mongoServer.getUri();
-    await mongoose.connect(uri);
+    // MongoDB driver 7.6+ loads 'os' with a dynamic import(), which fails inside
+    // Jest, so the handshake goes out without client metadata and the server
+    // rejects it. Passing 'os' directly avoids that. Only needed under Jest.
+    await mongoose.connect(uri, { runtimeAdapters: { os: require('os') } });
   }, 120000); // the first run downloads MongoDB, which can take longer than 30 s
 
   afterAll(async () => {
